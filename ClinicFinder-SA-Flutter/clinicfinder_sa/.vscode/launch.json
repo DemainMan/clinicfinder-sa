@@ -1,0 +1,41 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "ClinicFinder SA · Flutter Web Chrome (Secure HTTPS :8443)",
+      "cwd": "${workspaceFolder}",
+      "request": "launch",
+      "type": "dart",
+      "deviceId": "chrome",
+      "flutterMode": "debug",
+      "toolArgs": [
+        "--web-port=8443",
+        "--web-tls-cert-path=certs/localhost.pem",
+        "--web-tls-cert-key-path=certs/localhost-key.pem",
+        "--dart-define-from-file=.env.json"
+      ]
+    },
+    {
+      "name": "ClinicFinder SA · Android (Local Dev Mode)",
+      "cwd": "${workspaceFolder}",
+      "request": "launch",
+      "type": "dart",
+      "flutterMode": "debug",
+      "toolArgs": [
+        "--dart-define-from-file=.env.json",
+        "--dart-define=USE_LOCAL_DEV_API=true"
+      ]
+    },
+    {
+      "name": "ClinicFinder SA · Android (Production HTTPS Release)",
+      "cwd": "${workspaceFolder}",
+      "request": "launch",
+      "type": "dart",
+      "flutterMode": "release",
+      "toolArgs": [
+        "--dart-define-from-file=.env.json",
+        "--dart-define=APP_ENV=production"
+      ]
+    }
+  ]
+}

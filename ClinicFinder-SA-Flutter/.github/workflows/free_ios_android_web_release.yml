@@ -1,0 +1,77 @@
+name: Free Multi-Platform HTTPS Release (Android APK, iOS & Web PWA)
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build-android-and-web:
+    name: Build Free Android APK & Web App (Strict HTTPS)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: clinicfinder_sa
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - name: Scaffold native Gradle/Web wrappers while preserving custom code & manifests
+        run: flutter create . --platforms=android,ios,web --org za.org.clinicfinder
+      - name: Install dependencies
+        run: flutter pub get
+      - name: Build Free Release Android APK (HTTPS Enforced)
+        run: |
+          flutter build apk --release \
+            --dart-define=APP_ENV=production \
+            --dart-define=APP_BASE_URL=${{ vars.APP_BASE_URL || 'https://clinicfindersa.co.za' }} \
+            --dart-define=API_BASE_URL=${{ vars.API_BASE_URL || 'https://api.clinicfindersa.co.za' }}
+      - name: Build Free Web PWA Bundle (HTTPS Enforced)
+        run: |
+          flutter build web --release \
+            --dart-define=APP_ENV=production \
+            --dart-define=APP_BASE_URL=${{ vars.APP_BASE_URL || 'https://clinicfindersa.co.za' }} \
+            --dart-define=API_BASE_URL=${{ vars.API_BASE_URL || 'https://api.clinicfindersa.co.za' }}
+      - name: Upload Free Android APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: ClinicFinder-SA-Free-Android-APK
+          path: clinicfinder_sa/build/app/outputs/flutter-apk/app-release.apk
+      - name: Upload Free Web App Bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: ClinicFinder-SA-Free-Web-PWA
+          path: clinicfinder_sa/build/web
+
+  build-ios:
+    name: Build Free Unsigned iOS App Bundle (ATS HTTPS Enforced)
+    runs-on: macos-latest
+    defaults:
+      run:
+        working-directory: clinicfinder_sa
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - name: Scaffold native Xcode Runner project while preserving custom code & Info.plist
+        run: flutter create . --platforms=ios --org za.org.clinicfinder
+      - name: Install dependencies
+        run: flutter pub get
+      - name: Build iOS Release (No Codesign / HTTPS Enforced)
+        run: |
+          flutter build ios --release --no-codesign \
+            --dart-define=APP_ENV=production \
+            --dart-define=APP_BASE_URL=${{ vars.APP_BASE_URL || 'https://clinicfindersa.co.za' }} \
+            --dart-define=API_BASE_URL=${{ vars.API_BASE_URL || 'https://api.clinicfindersa.co.za' }}
+      - name: Package Free iOS .ipa Payload
+        run: |
+          mkdir -p build/ios/ipa_out/Payload
+          cp -r build/ios/iphoneos/Runner.app build/ios/ipa_out/Payload/
+          cd build/ios/ipa_out && zip -r ClinicFinder-SA-Free-iOS.ipa Payload
+      - name: Upload Free iOS .ipa Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ClinicFinder-SA-Free-iOS-IPA
+          path: clinicfinder_sa/build/ios/ipa_out/ClinicFinder-SA-Free-iOS.ipa

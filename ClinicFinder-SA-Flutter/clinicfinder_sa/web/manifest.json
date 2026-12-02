@@ -1,0 +1,11 @@
+{
+  "name": "ClinicFinder SA · Nationwide Healthcare GPS",
+  "short_name": "ClinicFinder SA",
+  "start_url": ".",
+  "display": "standalone",
+  "background_color": "#0e0205",
+  "theme_color": "#6b0b1a",
+  "description": "100% Free Nationwide South Africa Public & Private Hospitals and Clinics GPS Locator across all 9 Provinces for iOS, Android, and Web.",
+  "orientation": "portrait-primary",
+  "prefer_related_applications": false
+}

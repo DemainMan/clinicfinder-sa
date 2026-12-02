@@ -1,0 +1,23 @@
+# Flutter / Dart Build & Cache
+.dart_tool/
+.packages
+build/
+pubspec.lock
+
+# Environment Secrets (Keep .env.example & .env.json.example tracked)
+.env
+.env.*
+!.env.example
+!.env.json.example
+
+# Android, iOS & Local TLS Signing Credentials
+**/android/key.properties
+**/*.jks
+**/*.keystore
+**/*.p12
+**/*.mobileprovision
+**/certs/
+**/*.pem
+**/*.key
+**/*.crt
+.DS_Store

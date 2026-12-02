@@ -1,0 +1,23 @@
+# Logs & Dependencies
+logs
+*.log
+node_modules/
+dist/
+dist-ssr/
+*.local
+
+# Environment Variables & Local TLS Certs (Keep .env.example tracked)
+.env
+.env.*
+!.env.example
+certs/
+*.pem
+*.key
+*.crt
+
+# Editor & OS
+.vscode/*
+!.vscode/extensions.json
+!.vscode/launch.json
+!.vscode/tasks.json
+.DS_Store

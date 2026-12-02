@@ -1,0 +1,87 @@
+name: Deploy All 3 Platforms (HTTPS Web PWA + Android APK + iOS IPA)
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+jobs:
+  deploy-web-pages:
+    name: 1. Deploy HTTPS Web & PWA (GitHub Pages)
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Install & Build Web PWA
+        working-directory: gauteng-health-web
+        env:
+          VITE_BASE_PATH: ./
+          VITE_APP_BASE_URL: ${{ vars.VITE_APP_BASE_URL || format('https://{0}.github.io/{1}', github.repository_owner, github.event.repository.name) }}
+          VITE_PAYSTACK_PRACTICE_PLAN_URL: ${{ vars.VITE_PAYSTACK_PRACTICE_PLAN_URL }}
+          VITE_PAYSTACK_SUPPORTER_TIP_URL: ${{ vars.VITE_PAYSTACK_SUPPORTER_TIP_URL }}
+          VITE_AFFILIATE_MEDICAL_AID_URL: ${{ vars.VITE_AFFILIATE_MEDICAL_AID_URL }}
+          VITE_AFFILIATE_GAP_COVER_URL: ${{ vars.VITE_AFFILIATE_GAP_COVER_URL }}
+          VITE_ADSENSE_PUBLISHER_ID: ${{ vars.VITE_ADSENSE_PUBLISHER_ID }}
+          VITE_ADSENSE_BANNER_SLOT_ID: ${{ vars.VITE_ADSENSE_BANNER_SLOT_ID }}
+        run: |
+          npm install
+          npm run build
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: gauteng-health-web/dist
+      - id: deployment
+        uses: actions/deploy-pages@v4
+
+  build-android:
+    name: 2. Build Native Android Release APK (HTTPS Enforced)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ClinicFinder-SA-Flutter/clinicfinder_sa
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - run: |
+          sed -i 's/package="za.org.clinicfinder.national"//g' android/app/src/main/AndroidManifest.xml
+          flutter create . --platforms=android,web --org za.org.clinicfinder
+          flutter pub get
+          flutter build apk --release --dart-define=APP_ENV=production
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ClinicFinder-SA-Android-APK
+          path: ClinicFinder-SA-Flutter/clinicfinder_sa/build/app/outputs/flutter-apk/app-release.apk
+
+  build-ios:
+    name: 3. Build Native iOS App (.ipa on macOS)
+    runs-on: macos-latest
+    defaults:
+      run:
+        working-directory: ClinicFinder-SA-Flutter/clinicfinder_sa
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - run: |
+          flutter create . --platforms=ios --org za.org.clinicfinder
+          flutter pub get
+          flutter build ios --release --no-codesign --dart-define=APP_ENV=production
+          mkdir -p build/ios/ipa_out/Payload
+          cp -r build/ios/iphoneos/Runner.app build/ios/ipa_out/Payload/
+          cd build/ios/ipa_out && zip -r ClinicFinder-SA-iOS.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ClinicFinder-SA-iOS-IPA
+          path: ClinicFinder-SA-Flutter/clinicfinder_sa/build/ios/ipa_out/ClinicFinder-SA-iOS.ipa
