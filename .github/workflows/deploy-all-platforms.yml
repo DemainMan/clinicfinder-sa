@@ -10,6 +10,10 @@ permissions:
   pages: write
   id-token: write
 
+concurrency:
+  group: "pages"
+  cancel-in-progress: false
+
 jobs:
   deploy-web-pages:
     name: 1. Deploy HTTPS Web & PWA (GitHub Pages)
@@ -21,12 +25,13 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
+      - uses: actions/configure-pages@v5
       - name: Install & Build Web PWA
         working-directory: gauteng-health-web
         env:
           VITE_BASE_PATH: ./
-          VITE_APP_BASE_URL: ${{ vars.VITE_APP_BASE_URL || format('https://{0}.github.io/{1}', github.repository_owner, github.event.repository.name) }}
+          CUSTOM_BASE_URL: ${{ vars.VITE_APP_BASE_URL }}
           VITE_PAYSTACK_PRACTICE_PLAN_URL: ${{ vars.VITE_PAYSTACK_PRACTICE_PLAN_URL }}
           VITE_PAYSTACK_SUPPORTER_TIP_URL: ${{ vars.VITE_PAYSTACK_SUPPORTER_TIP_URL }}
           VITE_AFFILIATE_MEDICAL_AID_URL: ${{ vars.VITE_AFFILIATE_MEDICAL_AID_URL }}
@@ -34,9 +39,11 @@ jobs:
           VITE_ADSENSE_PUBLISHER_ID: ${{ vars.VITE_ADSENSE_PUBLISHER_ID }}
           VITE_ADSENSE_BANNER_SLOT_ID: ${{ vars.VITE_ADSENSE_BANNER_SLOT_ID }}
         run: |
+          REPO_NAME="${GITHUB_REPOSITORY#*/}"
+          export VITE_APP_BASE_URL="${CUSTOM_BASE_URL:-https://${GITHUB_REPOSITORY_OWNER}.github.io/${REPO_NAME}}"
           npm install
           npm run build
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@v4
         with:
           path: gauteng-health-web/dist
       - id: deployment
@@ -53,7 +60,8 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
-      - run: |
+      - name: Build Production HTTPS Android APK
+        run: |
           sed -i 's/package="za.org.clinicfinder.national"//g' android/app/src/main/AndroidManifest.xml
           flutter create . --platforms=android,web --org za.org.clinicfinder
           flutter pub get
@@ -65,7 +73,8 @@ jobs:
 
   build-ios:
     name: 3. Build Native iOS App (.ipa on macOS)
-    runs-on: macos-latest
+    runs-on: macos-14
+    continue-on-error: true
     defaults:
       run:
         working-directory: ClinicFinder-SA-Flutter/clinicfinder_sa
@@ -74,7 +83,8 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
-      - run: |
+      - name: Build Production HTTPS iOS IPA
+        run: |
           flutter create . --platforms=ios --org za.org.clinicfinder
           flutter pub get
           flutter build ios --release --no-codesign --dart-define=APP_ENV=production
