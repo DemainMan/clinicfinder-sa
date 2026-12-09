@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
@@ -18,6 +19,17 @@ class ClinicWithDistance {
   });
 }
 
+enum LocationStatus {
+  idle,
+  locating,
+  locked,
+  serviceDisabled,
+  denied,
+  deniedForever,
+  outsideSouthAfrica,
+  failed,
+}
+
 class ClinicState {
   final double userLat;
   final double userLng;
@@ -33,6 +45,9 @@ class ClinicState {
   final String searchQuery;
   final bool isLoading;
   final bool isOffline;
+  final LocationStatus locationStatus;
+  final double? accuracyMeters;
+  final String? locationMessage;
 
   const ClinicState({
     this.userLat = -26.1885, // Benoni / Ekurhuleni default, supports all 9 SA Provinces
@@ -49,6 +64,9 @@ class ClinicState {
     this.searchQuery = '',
     this.isLoading = false,
     this.isOffline = false,
+    this.locationStatus = LocationStatus.idle,
+    this.accuracyMeters,
+    this.locationMessage,
   });
 
   ClinicState copyWith({
@@ -69,6 +87,11 @@ class ClinicState {
     String? searchQuery,
     bool? isLoading,
     bool? isOffline,
+    LocationStatus? locationStatus,
+    double? accuracyMeters,
+    bool clearAccuracy = false,
+    String? locationMessage,
+    bool clearLocationMessage = false,
   }) {
     return ClinicState(
       userLat: userLat ?? this.userLat,
@@ -85,6 +108,9 @@ class ClinicState {
       searchQuery: searchQuery ?? this.searchQuery,
       isLoading: isLoading ?? this.isLoading,
       isOffline: isOffline ?? this.isOffline,
+      locationStatus: locationStatus ?? this.locationStatus,
+      accuracyMeters: clearAccuracy ? null : (accuracyMeters ?? this.accuracyMeters),
+      locationMessage: clearLocationMessage ? null : (locationMessage ?? this.locationMessage),
     );
   }
 
@@ -179,6 +205,7 @@ class ClinicState {
 class ClinicNotifier extends StateNotifier<ClinicState> {
   final ClinicRepository _repository;
   final CacheService _cacheService;
+  int _locateRequestId = 0;
 
   ClinicNotifier(this._repository, this._cacheService)
       : super(const ClinicState()) {
@@ -194,43 +221,123 @@ class ClinicNotifier extends StateNotifier<ClinicState> {
       favouriteIds: favs,
       isLoading: false,
     );
+    // Auto-detect location on startup (non-blocking, best-effort).
+    unawaited(locateUserInSouthAfrica());
   }
 
   Future<void> locateUserInSouthAfrica() async {
+    final requestId = ++_locateRequestId;
+    state = state.copyWith(
+      locationStatus: LocationStatus.locating,
+      clearLocationMessage: true,
+    );
+
     try {
-      bool enabled = await Geolocator.isLocationServiceEnabled();
-      if (!enabled) return;
+      final enabled = await Geolocator.isLocationServiceEnabled();
+      if (requestId != _locateRequestId) return;
+      if (!enabled) {
+        state = state.copyWith(
+          locationStatus: LocationStatus.serviceDisabled,
+          locationMessage:
+              'Location is turned off. Turn on device location, or search your area.',
+        );
+        return;
+      }
 
       LocationPermission perm = await Geolocator.checkPermission();
       if (perm == LocationPermission.denied) {
         perm = await Geolocator.requestPermission();
       }
-      if (perm == LocationPermission.denied ||
-          perm == LocationPermission.deniedForever) {
+      if (requestId != _locateRequestId) return;
+      if (perm == LocationPermission.denied) {
+        state = state.copyWith(
+          locationStatus: LocationStatus.denied,
+          locationMessage:
+              'Location permission was denied. Allow location to find nearby care, or search your area.',
+        );
+        return;
+      }
+      if (perm == LocationPermission.deniedForever) {
+        state = state.copyWith(
+          locationStatus: LocationStatus.deniedForever,
+          locationMessage:
+              'Location permission is permanently denied. Open app settings to allow location, or search your area.',
+        );
         return;
       }
 
-      final pos = await Geolocator.getCurrentPosition(
-        desiredAccuracy: LocationAccuracy.high,
-        timeLimit: const Duration(seconds: 7),
-      );
-      final inSouthAfrica = pos.latitude >= -34.90 &&
-          pos.latitude <= -22.10 &&
-          pos.longitude >= 16.40 &&
-          pos.longitude <= 33.00;
-
-      if (inSouthAfrica) {
-        state = state.copyWith(
-          userLat: pos.latitude,
-          userLng: pos.longitude,
-          locationLabel:
-              'Live SA GPS (${pos.latitude.toStringAsFixed(3)}, ${pos.longitude.toStringAsFixed(3)})',
-          provinceFilter: 'All',
+      Position? pos;
+      try {
+        pos = await Geolocator.getCurrentPosition(
+          desiredAccuracy: LocationAccuracy.high,
+          timeLimit: const Duration(seconds: 12),
+        );
+      } catch (_) {
+        pos = await Geolocator.getLastKnownPosition();
+        pos ??= await Geolocator.getCurrentPosition(
+          desiredAccuracy: LocationAccuracy.medium,
+          timeLimit: const Duration(seconds: 10),
         );
       }
+      if (requestId != _locateRequestId) return;
+      final position = pos;
+
+      final inSouthAfrica = position.latitude >= -34.90 &&
+          position.latitude <= -22.10 &&
+          position.longitude >= 16.40 &&
+          position.longitude <= 33.00;
+
+      if (!inSouthAfrica) {
+        state = state.copyWith(
+          locationStatus: LocationStatus.outsideSouthAfrica,
+          accuracyMeters: position.accuracy,
+          locationMessage:
+              'Your location appears to be outside South Africa, so we are showing Benoni by default. Search or select your area below.',
+          clearAccuracy: false,
+        );
+        return;
+      }
+
+      final nearest = _nearestAreaFor(position.latitude, position.longitude);
+      state = state.copyWith(
+        userLat: position.latitude,
+        userLng: position.longitude,
+        accuracyMeters: position.accuracy,
+        locationLabel: 'Near ${nearest.name}, ${nearest.province}',
+        provinceFilter: 'All',
+        locationStatus: LocationStatus.locked,
+        clearLocationMessage: true,
+      );
+
+      final place = await _repository.reverseGeocodeSa(position.latitude, position.longitude);
+      if (requestId != _locateRequestId) return;
+      if (place != null && place.label.isNotEmpty) {
+        state = state.copyWith(locationLabel: place.label);
+      }
+
+      await scanLiveOpenStreetMap();
     } catch (_) {
-      // Keep verified SA coordinates
+      if (requestId != _locateRequestId) return;
+      state = state.copyWith(
+        locationStatus: LocationStatus.failed,
+        clearAccuracy: true,
+        locationMessage:
+            'We could not determine your location. Check your connection or location settings, then try again. You can still search or select your area below.',
+      );
     }
+  }
+
+  SaAreaPreset _nearestAreaFor(double lat, double lng) {
+    var best = saPresetAreas.first;
+    var bestDist = double.infinity;
+    for (final a in saPresetAreas) {
+      final d = ClinicState.haversineKm(lat, lng, a.lat, a.lng);
+      if (d < bestDist) {
+        bestDist = d;
+        best = a;
+      }
+    }
+    return best;
   }
 
   Future<void> searchAndJumpToSaArea(String query) async {

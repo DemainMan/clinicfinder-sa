@@ -10,6 +10,41 @@ class ClinicRepository {
 
   ClinicRepository(this._cacheService);
 
+  static const List<String> _saProvinceNames = [
+    'Gauteng',
+    'Western Cape',
+    'KwaZulu-Natal',
+    'Eastern Cape',
+    'Free State',
+    'Limpopo',
+    'Mpumalanga',
+    'North West',
+    'Northern Cape',
+  ];
+
+  String _matchProvince(String? value, double lat, double lng) {
+    final stateStr = (value ?? '').toLowerCase();
+    for (final p in _saProvinceNames) {
+      if (stateStr.contains(p.toLowerCase())) return p;
+    }
+    return _nearestArea(lat, lng).province;
+  }
+
+  SaAreaPreset _nearestArea(double lat, double lng) {
+    var best = saPresetAreas.first;
+    var bestDist = double.infinity;
+    for (final a in saPresetAreas) {
+      final dLat = (a.lat - lat);
+      final dLng = (a.lng - lng);
+      final d = dLat * dLat + dLng * dLng;
+      if (d < bestDist) {
+        bestDist = d;
+        best = a;
+      }
+    }
+    return best;
+  }
+
   /// Loads 165+ verified South African Public & Private Hospitals and Clinics
   /// across all 9 Provinces immediately, and optionally merges live HTTPS OpenStreetMap Overpass nodes.
   Future<List<Clinic>> getSouthAfricaFacilities({
@@ -67,6 +102,7 @@ class ClinicRepository {
           'format': 'json',
           'countrycodes': 'za',
           'limit': '1',
+          'addressdetails': '1',
           'email': EnvConfig.osmContactEmail,
           'q': query,
         },
@@ -81,14 +117,68 @@ class ClinicRepository {
       final lat = double.tryParse(first['lat']?.toString() ?? '');
       final lng = double.tryParse(first['lon']?.toString() ?? '');
       if (lat == null || lng == null) return null;
-      final title =
-          (first['display_name']?.toString() ?? query).split(',').first;
-      return (
-        lat: lat,
-        lng: lng,
-        label: '$title, South Africa',
-        province: 'South Africa'
-      );
+      final addr = (first['address'] as Map<String, dynamic>?) ?? const {};
+      final province = _matchProvince(addr['state']?.toString(), lat, lng);
+      final title = (addr['suburb'] ??
+              addr['town'] ??
+              addr['city'] ??
+              addr['village'] ??
+              addr['municipality'] ??
+              (first['display_name']?.toString() ?? query).split(',').first)
+          .toString();
+      return (lat: lat, lng: lng, label: '$title, $province', province: province);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<({String label, String street, String suburb, String city, String province})?>
+      reverseGeocodeSa(double lat, double lng) async {
+    try {
+      final base = EnvConfig.osmNominatimUrl.replaceFirst(RegExp(r'/search/?$'), '/reverse');
+      final uri = Uri.parse(base).replace(queryParameters: {
+        'format': 'jsonv2',
+        'lat': lat.toString(),
+        'lon': lng.toString(),
+        'zoom': '18',
+        'addressdetails': '1',
+        'accept-language': 'en',
+        'email': EnvConfig.osmContactEmail,
+      });
+      final res = await http
+          .get(uri, headers: EnvConfig.osmRequestHeaders)
+          .timeout(const Duration(seconds: 8));
+      if (res.statusCode != 200) return null;
+      final data = jsonDecode(res.body) as Map<String, dynamic>;
+      final addr = (data['address'] as Map<String, dynamic>?) ?? const {};
+
+      final street = (addr['road'] ?? addr['pedestrian'] ?? addr['footway'] ?? '').toString().trim();
+      final suburb = (addr['suburb'] ??
+              addr['neighbourhood'] ??
+              addr['quarter'] ??
+              addr['city_district'] ??
+              addr['residential'] ??
+              '')
+          .toString()
+          .trim();
+      final city = (addr['city'] ??
+              addr['town'] ??
+              addr['village'] ??
+              addr['municipality'] ??
+              addr['county'] ??
+              addr['hamlet'] ??
+              '')
+          .toString()
+          .trim();
+      final province = _matchProvince(addr['state']?.toString(), lat, lng);
+
+      final parts = <String>[];
+      for (final p in [street, suburb, city]) {
+        if (p.isNotEmpty && !parts.contains(p)) parts.add(p);
+      }
+      if (parts.isEmpty) return null;
+      final label = '${parts.join(', ')}, $province';
+      return (label: label, street: street, suburb: suburb, city: city, province: province);
     } catch (_) {
       return null;
     }
@@ -101,7 +191,7 @@ class ClinicRepository {
   node["amenity"~"^(hospital|clinic)\$"](around:25000,${lat.toStringAsFixed(4)},${lng.toStringAsFixed(4)});
   way["amenity"~"^(hospital|clinic)\$"](around:25000,${lat.toStringAsFixed(4)},${lng.toStringAsFixed(4)});
 );
-out center tags 120;
+out center tags 300;
 ''';
 
     final privateHints = [

@@ -177,7 +177,8 @@ class EnvConfig {
 
   static Map<String, String> get osmRequestHeaders => {
         'Accept': 'application/json',
-        'User-Agent': appUserAgent,
+        // Browsers forbid setting User-Agent and it triggers CORS preflights.
+        if (!kIsWeb) 'User-Agent': appUserAgent,
       };
 
   static Uri buildGoogleMapsDirectionsUri({

@@ -74,6 +74,76 @@ export interface GeocodedSaPlace {
   source: 'Preset SA Area' | 'OpenStreetMap SA Geocoder';
 }
 
+export interface ReverseGeocodedPlace {
+  label: string;
+  street: string;
+  suburb: string;
+  city: string;
+  province: SouthAfricaProvince;
+  lat: number;
+  lng: number;
+}
+
+const SA_PROVINCE_NAMES: SouthAfricaProvince[] = [
+  'Gauteng',
+  'Western Cape',
+  'KwaZulu-Natal',
+  'Eastern Cape',
+  'Free State',
+  'Limpopo',
+  'Mpumalanga',
+  'North West',
+  'Northern Cape',
+];
+
+function matchSouthAfricaProvince(value: unknown, lat: number, lng: number): SouthAfricaProvince {
+  const stateStr = String(value || '').toLowerCase();
+  const matched = SA_PROVINCE_NAMES.find((p) => stateStr.includes(p.toLowerCase()));
+  return matched || inferSouthAfricaProvince(lat, lng);
+}
+
+export async function reverseGeocodeSa(lat: number, lng: number): Promise<ReverseGeocodedPlace | null> {
+  try {
+    const base = ENV.osmNominatimUrl.replace(/\/search\/?$/i, '/reverse');
+    const reqUrl = new URL(base);
+    reqUrl.searchParams.set('format', 'jsonv2');
+    reqUrl.searchParams.set('lat', String(lat));
+    reqUrl.searchParams.set('lon', String(lng));
+    reqUrl.searchParams.set('zoom', '18');
+    reqUrl.searchParams.set('addressdetails', '1');
+    reqUrl.searchParams.set('accept-language', 'en');
+    reqUrl.searchParams.set('email', ENV.osmContactEmail);
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 8000);
+    const res = await fetch(reqUrl.toString(), {
+      headers: getOsmRequestHeaders(),
+      signal: controller.signal,
+    });
+    clearTimeout(timer);
+    if (!res.ok) return null;
+
+    const data = await res.json();
+    const addr = data?.address || {};
+    const street = String(addr.road || addr.pedestrian || addr.footway || '').trim();
+    const suburb = String(
+      addr.suburb || addr.neighbourhood || addr.quarter || addr.city_district || addr.residential || ''
+    ).trim();
+    const city = String(
+      addr.city || addr.town || addr.village || addr.municipality || addr.county || addr.hamlet || ''
+    ).trim();
+    const province = matchSouthAfricaProvince(addr.state, lat, lng);
+
+    const parts = [street, suburb, city].filter((p, i, arr) => p && arr.indexOf(p) === i);
+    if (parts.length === 0) return null;
+    const label = `${parts.join(', ')}, ${province}`;
+
+    return { label, street, suburb, city, province, lat, lng };
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Resolves any South African city, town, township, suburb, or street query
  * first against instant offline SA presets, then via HTTPS Nominatim (`countrycodes=za`)
@@ -197,7 +267,7 @@ export async function fetchLiveSaOsmFacilities(
   node["amenity"~"^(hospital|clinic)$"](around:${radiusMeters},${lat.toFixed(4)},${lng.toFixed(4)});
   way["amenity"~"^(hospital|clinic)$"](around:${radiusMeters},${lat.toFixed(4)},${lng.toFixed(4)});
 );
-out center tags 140;`;
+out center tags 300;`;
 
   for (const endpoint of ENV.osmOverpassUrls) {
     try {

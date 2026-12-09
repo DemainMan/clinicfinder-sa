@@ -2,11 +2,11 @@ import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../config/env_config.dart';
-import '../data/clinics_data.dart';
 import '../models/clinic.dart';
 import '../providers/clinic_provider.dart';
 import '../widgets/interactive_welcome_hero.dart';
@@ -207,6 +207,63 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                         fontWeight: FontWeight.w800,
                         fontSize: 13.5),
                   ),
+                  const SizedBox(height: 4),
+                  Text(
+                    state.locationStatus == LocationStatus.locked && state.accuracyMeters != null
+                        ? '${state.locationLabel} · GPS accuracy ±${state.accuracyMeters! >= 1000 ? '${(state.accuracyMeters! / 1000).toStringAsFixed(1)} km' : '${state.accuracyMeters!.round()} m'}'
+                        : state.locationLabel,
+                    style: const TextStyle(color: Color(0xFFFDA4AF), fontSize: 12),
+                  ),
+                  if (state.locationStatus == LocationStatus.locating)
+                    const Padding(
+                      padding: EdgeInsets.only(top: 8),
+                      child: LinearProgressIndicator(minHeight: 2, color: Color(0xFFFF4D6D)),
+                    ),
+                  if (state.locationMessage != null &&
+                      state.locationStatus != LocationStatus.locked &&
+                      state.locationStatus != LocationStatus.idle)
+                    Container(
+                      margin: const EdgeInsets.only(top: 8),
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF3A0A16),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: const Color(0xFF9F1239)),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            state.locationMessage!,
+                            style: const TextStyle(color: Color(0xFFFFE4E6), fontSize: 12.5),
+                          ),
+                          const SizedBox(height: 8),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
+                              if (state.locationStatus == LocationStatus.serviceDisabled)
+                                OutlinedButton(
+                                  onPressed: () => Geolocator.openLocationSettings(),
+                                  child: const Text('Open location settings'),
+                                ),
+                              if (state.locationStatus == LocationStatus.deniedForever)
+                                OutlinedButton(
+                                  onPressed: () => Geolocator.openAppSettings(),
+                                  child: const Text('Open app settings'),
+                                ),
+                              if (state.locationStatus == LocationStatus.denied ||
+                                  state.locationStatus == LocationStatus.failed ||
+                                  state.locationStatus == LocationStatus.outsideSouthAfrica)
+                                OutlinedButton(
+                                  onPressed: notifier.locateUserInSouthAfrica,
+                                  child: const Text('Try again'),
+                                ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
                   const SizedBox(height: 8),
                   Row(
                     children: [

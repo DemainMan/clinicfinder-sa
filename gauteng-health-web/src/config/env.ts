@@ -192,11 +192,12 @@ export const ENV = {
   ),
 };
 
+// Browsers forbid setting User-Agent, and custom User-Agent/Api-User-Agent headers
+// trigger CORS preflights that public OSM endpoints can reject. Keep requests simple;
+// Nominatim usage is identified via the `email` query parameter in geo.ts.
 export function getOsmRequestHeaders(extra?: Record<string, string>): Record<string, string> {
   return {
     Accept: 'application/json',
-    'User-Agent': ENV.appUserAgent,
-    'Api-User-Agent': ENV.appUserAgent,
     ...extra,
   };
 }

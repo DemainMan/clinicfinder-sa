@@ -342,7 +342,7 @@ export const FreeDownloadModal: React.FC<FreeDownloadModalProps> = ({
   onInstallPwa,
   onClose,
 }) => {
-  const [iosGuideOpen, setIosGuideOpen] = useState(false);
+  const [mobileNotice, setMobileNotice] = useState<string>('');
   if (!open) return null;
 
   return (
@@ -372,13 +372,10 @@ export const FreeDownloadModal: React.FC<FreeDownloadModalProps> = ({
             <button
               type="button"
               className="btn-emergency-primary full-w"
-              onClick={() => {
-                if (canInstallPwa) onInstallPwa();
-                else alert('On Android Chrome: tap the 3-dot menu (⋮) and tap "Install app" / "Add to Home screen" — 100% Free!');
-              }}
+              onClick={() => setMobileNotice('The Android version is still in production, but it will be released soon.')}
             >
               <Download size={16} />
-              <span>{canInstallPwa ? 'Install Free Android App' : 'Free Android Install'}</span>
+              <span>Free Android Install</span>
             </button>
           </div>
 
@@ -391,7 +388,7 @@ export const FreeDownloadModal: React.FC<FreeDownloadModalProps> = ({
             <button
               type="button"
               className="btn-maroon-glass full-w"
-              onClick={() => setIosGuideOpen((v) => !v)}
+              onClick={() => setMobileNotice('The iOS version is still in production, but it will be released soon.')}
             >
               <Download size={16} />
               <span>Free iOS Install Steps</span>
@@ -415,14 +412,9 @@ export const FreeDownloadModal: React.FC<FreeDownloadModalProps> = ({
           </div>
         </div>
 
-        {iosGuideOpen && (
-          <div className="ios-steps-callout">
-            <strong>Install Free on iPhone / iPad in 10 Seconds (No App Store Fee Required):</strong>
-            <ol>
-              <li>Open this app in <strong>Safari</strong> on iOS.</li>
-              <li>Tap the <strong>Share</strong> icon at the bottom of the screen.</li>
-              <li>Tap <strong>"Add to Home Screen"</strong> — launches full-screen with the Maroon GPS Cross icon, offline nationwide SA directory &amp; live GPS!</li>
-            </ol>
+        {mobileNotice && (
+          <div className="ios-steps-callout" role="status">
+            <strong>{mobileNotice}</strong>
           </div>
         )}
 

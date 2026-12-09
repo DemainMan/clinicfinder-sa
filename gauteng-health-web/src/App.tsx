@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   BadgeCheck,
   Building2,
@@ -42,6 +42,7 @@ import {
   geocodeSouthAfricaArea,
   haversineKm,
   isInsideSouthAfrica,
+  reverseGeocodeSa,
 } from './utils/geo';
 import { syncProgrammaticSeo } from './utils/seoEngine';
 import { InteractiveWelcomeHero } from './components/InteractiveWelcomeHero';
@@ -74,6 +75,9 @@ export const App: React.FC = () => {
   const [userLng, setUserLng] = useState<number>(28.3208);
   const [userLocationLabel, setUserLocationLabel] = useState<string>('Benoni · Ekurhuleni, Gauteng');
   const [gpsStatus, setGpsStatus] = useState<'preset' | 'locating' | 'locked' | 'custom'>('preset');
+  const [gpsAccuracyM, setGpsAccuracyM] = useState<number | null>(null);
+  const [locationError, setLocationError] = useState<string>('');
+  const locateRequestId = useRef(0);
 
   const [isOffline, setIsOffline] = useState<boolean>(!navigator.onLine);
 
@@ -132,6 +136,7 @@ export const App: React.FC = () => {
     const areaId = params.get('area');
     const provParam = params.get('province');
     const facId = params.get('facility');
+    const hasExplicitLocation = Boolean(areaId || provParam);
 
     if (areaId) {
       const matched = SA_AREAS.find((a) => a.id === areaId);
@@ -156,44 +161,94 @@ export const App: React.FC = () => {
     window.addEventListener('online', onOnline);
     window.addEventListener('offline', onOffline);
     window.addEventListener('beforeinstallprompt', onInstallPrompt);
+
+    if (!hasExplicitLocation) {
+      if (navigator.geolocation) {
+        setUserLocationLabel('Detecting your location…');
+        void locateUser(true);
+      } else {
+        setLocationError('Location is not supported in this browser. Search or select your area below.');
+      }
+    }
+
     return () => {
       window.removeEventListener('online', onOnline);
       window.removeEventListener('offline', onOffline);
       window.removeEventListener('beforeinstallprompt', onInstallPrompt);
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const handleLocateMe = () => {
+  const locateUser = async (highAccuracy = true) => {
     if (!navigator.geolocation) {
-      setOsmStatusMsg('Browser GPS unavailable — select or search any South African town/area.');
+      setLocationError('Location is not supported in this browser. Search or select your area below.');
       return;
     }
+    const requestId = ++locateRequestId.current;
     setGpsStatus('locating');
+    setLocationError('');
+
     navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        const { latitude, longitude } = pos.coords;
-        if (isInsideSouthAfrica(latitude, longitude)) {
-          const nearest = findNearestSaArea(latitude, longitude).area;
-          setUserLat(latitude);
-          setUserLng(longitude);
-          setUserLocationLabel(`Live SA GPS near ${nearest.name} (${nearest.province})`);
-          setProvinceFilter('All');
-          setGpsStatus('locked');
-        } else {
+      async (pos) => {
+        if (requestId !== locateRequestId.current) return;
+        const { latitude, longitude, accuracy } = pos.coords;
+
+        if (!isInsideSouthAfrica(latitude, longitude)) {
           setUserLat(-26.1885);
           setUserLng(28.3208);
-          setUserLocationLabel('Benoni · Ekurhuleni, Gauteng (SA Active GPS)');
-          setGpsStatus('locked');
+          setUserLocationLabel('Benoni · Ekurhuleni, Gauteng');
+          setGpsStatus('preset');
+          setGpsAccuracyM(null);
+          setLocationError(
+            'Your location appears to be outside South Africa, so we are showing Benoni by default. Search or select your area below.'
+          );
+          return;
         }
-      },
-      () => {
-        setUserLat(-26.1885);
-        setUserLng(28.3208);
-        setUserLocationLabel('Benoni · Ekurhuleni, Gauteng (SA Active GPS)');
+
+        const nearest = findNearestSaArea(latitude, longitude).area;
+        setUserLat(latitude);
+        setUserLng(longitude);
+        setGpsAccuracyM(Number.isFinite(accuracy) ? accuracy : null);
+        setUserLocationLabel(`Near ${nearest.name}, ${nearest.province}`);
+        setProvinceFilter('All');
+        setNationwideScope(true);
+        setSortBy('distance');
         setGpsStatus('locked');
+        setLocationError('');
+
+        const place = await reverseGeocodeSa(latitude, longitude);
+        if (requestId !== locateRequestId.current) return;
+        if (place?.label) {
+          setUserLocationLabel(place.label);
+        }
+        scanOsmAtCoords(latitude, longitude, place?.suburb || place?.city || place?.label || nearest.name);
       },
-      { enableHighAccuracy: true, timeout: 6000 }
+      (err) => {
+        if (requestId !== locateRequestId.current) return;
+        if (err.code === err.PERMISSION_DENIED) {
+          setGpsStatus('preset');
+          setGpsAccuracyM(null);
+          setLocationError(
+            'Location access was denied. Allow Location for this site using the lock icon in your browser address bar, then press "My SA GPS". You can still search or select your area below.'
+          );
+          return;
+        }
+        if (highAccuracy) {
+          void locateUser(false);
+          return;
+        }
+        setGpsStatus('preset');
+        setGpsAccuracyM(null);
+        setLocationError(
+          'We could not determine your location. Check your connection or location settings, then try "My SA GPS" again. You can still search or select your area below.'
+        );
+      },
+      { enableHighAccuracy: highAccuracy, timeout: highAccuracy ? 12000 : 10000, maximumAge: 60000 }
     );
+  };
+
+  const handleLocateMe = () => {
+    void locateUser(true);
   };
 
   const scanOsmAtCoords = async (lat: number, lng: number, labelHint?: string) => {
@@ -228,12 +283,15 @@ export const App: React.FC = () => {
     setGeocodingArea(false);
 
     if (place) {
+      locateRequestId.current += 1;
       setUserLat(place.lat);
       setUserLng(place.lng);
       setUserLocationLabel(place.label);
       setProvinceFilter('All');
       setSortBy('distance');
       setGpsStatus('custom');
+      setGpsAccuracyM(null);
+      setLocationError('');
       setSearchQuery('');
       scanOsmAtCoords(place.lat, place.lng, place.label);
     } else {
@@ -438,21 +496,31 @@ export const App: React.FC = () => {
               aria-label="Select South African City or Area"
               className="gauteng-select"
               value={
-                SA_AREAS.find(
-                  (loc) => Math.abs(loc.lat - userLat) < 0.002 && Math.abs(loc.lng - userLng) < 0.002
-                )?.id || 'custom'
+                gpsStatus === 'locked'
+                  ? '__gps__'
+                  : SA_AREAS.find(
+                      (loc) => Math.abs(loc.lat - userLat) < 0.002 && Math.abs(loc.lng - userLng) < 0.002
+                    )?.id || 'custom'
               }
               onChange={(e) => {
+                if (e.target.value === '__gps__') {
+                  void locateUser(true);
+                  return;
+                }
                 const found = SA_AREAS.find((l) => l.id === e.target.value);
                 if (found) {
+                  locateRequestId.current += 1;
                   setUserLat(found.lat);
                   setUserLng(found.lng);
                   setUserLocationLabel(`${found.name}, ${found.province}`);
                   setProvinceFilter('All');
                   setGpsStatus('preset');
+                  setGpsAccuracyM(null);
+                  setLocationError('');
                 }
               }}
             >
+              <option value="__gps__">📍 Use my current location (GPS)</option>
               {SA_PROVINCES.map((prov) => (
                 <optgroup key={prov} label={`── ${prov} ──`}>
                   {SA_AREAS.filter((a) => a.province === prov).map((loc) => (
@@ -610,6 +678,11 @@ export const App: React.FC = () => {
             </div>
           )}
 
+          {locationError && (
+            <div className="osm-toast" role="alert">
+              <ShieldAlert size={14} /> {locationError}
+            </div>
+          )}
           {osmStatusMsg && (
             <div className="osm-toast">
               <Sparkles size={14} /> {osmStatusMsg}
@@ -724,6 +797,9 @@ export const App: React.FC = () => {
             <div className="results-counter">
               Showing <strong>{filteredFacilities.length}</strong> SA facilities ranked closest to{' '}
               <span className="text-blush">{userLocationLabel}</span>
+              {gpsStatus === 'locked' && gpsAccuracyM != null && (
+                <span> · GPS accuracy ±{gpsAccuracyM >= 1000 ? `${(gpsAccuracyM / 1000).toFixed(1)} km` : `${Math.round(gpsAccuracyM)} m`}</span>
+              )}
             </div>
           </div>
         </section>

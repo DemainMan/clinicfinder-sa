@@ -31,8 +31,6 @@
 	</dict>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>ClinicFinder SA uses your GPS coordinates strictly on-device to find the closest Public and Private Hospitals and Clinics anywhere in South Africa.</string>
-	<key>NSLocationAlwaysUsageDescription</key>
-	<string>ClinicFinder SA uses your GPS coordinates strictly on-device to route you to nearby South African emergency rooms and clinics.</string>
 	<key>LSApplicationQueriesSchemes</key>
 	<array>
 		<string>tel</string>

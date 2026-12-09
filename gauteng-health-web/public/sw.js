@@ -1,10 +1,11 @@
-const CACHE_NAME = 'clinicfinder-sa-https-v3';
+const CACHE_NAME = 'clinicfinder-sa-https-v4';
+// Relative paths so the PWA works under the GitHub Pages sub-path (Vite base "./").
 const CORE_ASSETS = [
-  '/',
-  '/index.html',
-  '/manifest.json',
-  '/images/hero-emergency-welcome.jpg',
-  '/images/app-icon-512.png',
+  './',
+  './index.html',
+  './manifest.json',
+  './images/hero-emergency-welcome.jpg',
+  './images/app-icon-512.png',
 ];
 
 const LOCAL_DEV_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
