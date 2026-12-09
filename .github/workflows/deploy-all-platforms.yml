@@ -9,18 +9,16 @@ permissions:
   contents: read
   pages: write
   id-token: write
+  actions: read
 
 concurrency:
   group: "pages"
   cancel-in-progress: false
 
 jobs:
-  deploy-web-pages:
-    name: 1. Deploy HTTPS Web & PWA (GitHub Pages)
+  build-web:
+    name: 1a. Build HTTPS Web & PWA
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -46,6 +44,20 @@ jobs:
       - uses: actions/upload-pages-artifact@v4
         with:
           path: gauteng-health-web/dist
+
+  # Deploy runs in a separate job so the Pages artifact is fully indexed before
+  # deploy-pages looks it up. Deploying in the same job as the upload triggers an
+  # intermittent "No artifacts named github-pages" race (actions/deploy-pages#451).
+  deploy-web:
+    name: 1b. Deploy HTTPS Web & PWA (GitHub Pages)
+    needs: build-web
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Wait for artifact listing to settle
+        run: sleep 10
       - id: deployment
         uses: actions/deploy-pages@v4
 
