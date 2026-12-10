@@ -1002,6 +1002,9 @@ export const App: React.FC = () => {
             <p>
               100% Free for everyone on <strong>iOS, Android, and Web</strong> · Covering Public DoH &amp; Private Hospitals and Clinics across all 9 Provinces of South Africa.
             </p>
+            <p style={{ marginTop: '8px', fontSize: '13px', opacity: 0.9 }}>
+  © 2026 DemainMan. ClinicFinder-SA created and owned by DemainMan. All Rights Reserved.
+</p>
             <div className="footer-links-row">
               <button
                 type="button"
